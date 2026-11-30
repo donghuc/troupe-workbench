@@ -134,10 +134,17 @@ export function replyFiles(m: Message, cwd: string | undefined, existing: Set<st
     if (!out.includes(rel)) out.push(rel)
   }
   // Linked images already render inline as thumbnails in the text.
-  for (const t of linkTargets(m.content)) if (!IMG_RE.test(normalizeRel(t))) add(t)
-  for (const rel of fileArtifacts(m.metadata, cwd)) add(rel)
+  const inlineImages = new Set<string>()
+  for (const t of linkTargets(m.content)) {
+    if (IMG_RE.test(normalizeRel(t))) inlineImages.add(toRel(normalizeRel(t)))
+    else add(t)
+  }
+  // An image the text links is already shown inline, so a file event or a restore point for the
+  // same file doesn't show it again (B-080: Grok saves its image into the project, links it, and
+  // Troupe also reports the file it found).
+  for (const rel of fileArtifacts(m.metadata, cwd)) if (!inlineImages.has(rel)) add(rel)
   // A turn that only created files shows them here as file cards, not as a Changes card (B-078).
-  if (createdAsCards(m.metadata)) for (const f of changesOf(m.metadata)!.files) add(f.path)
+  if (createdAsCards(m.metadata)) for (const f of changesOf(m.metadata)!.files) if (!inlineImages.has(f.path)) add(f.path)
   return out.slice(0, 8)
 }
 

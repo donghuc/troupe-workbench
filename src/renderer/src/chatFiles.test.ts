@@ -38,6 +38,15 @@ describe('chat files (D-098, moved from ConversationView)', () => {
     expect(createdAsCards(msg('assistant', 'x', { changes: { before: 'b', after: 'a', files: [{ path: 'model.xlsx', status: 'A' }] } }).metadata)).toBe(false)
   })
 
+  it('an image the reply links is not shown again as a created file (B-080)', () => {
+    const img = msg('assistant', 'Here it is.\n\n[Driving home](generated/driving-home.jpg)', { changes: { before: 'b', after: 'a', files: [{ path: 'generated/driving-home.jpg', status: 'A' }] } })
+    expect(replyFiles(img, cwd, null, new Set())).toEqual([])
+    const unlinked = msg('assistant', 'Saved it.', { changes: { before: 'b', after: 'a', files: [{ path: 'generated/driving-home.jpg', status: 'A' }] } })
+    expect(replyFiles(unlinked, cwd, null, new Set())).toEqual(['generated/driving-home.jpg'])
+    const reported = msg('assistant', '![Driving home](generated/driving-home.jpg)', { actions: [{ kind: 'file', label: 'driving-home.jpg', path: `${cwd}/generated/driving-home.jpg`, at: 1 }] })
+    expect(replyFiles(reported, cwd, null, new Set())).toEqual([])
+  })
+
   it('usage line and breakdown', () => {
     const a = msg('assistant', 'x', { usage: { inputTokens: 1000, cacheReadTokens: 12000, outputTokens: 300, costUsd: 0.0123 }, modelUsed: 'm-1' })
     expect(usageMain(a)).toBe('13.0k in · 12.0k cached · 300 out · $0.0123 · m-1')

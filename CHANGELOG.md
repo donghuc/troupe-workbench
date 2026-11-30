@@ -18,6 +18,12 @@ Each version here matches a packaged build — the dmg is named
 > - Bumping rules: PATCH = fixes/small tweaks, MINOR = new features (backward-compatible),
 >   MAJOR = breaking changes or a data format users can't roll back from.
 
+## [2.22.2] - 2026-11-30
+
+### Fixed
+- On a project's new-chat page, the permission menu cut off its top mode. Menus near the top of the window now open below their button, and fit again when their content grows.
+- A Grok image showed twice under its reply. An image the reply already shows is no longer repeated in the file row below it (older replies included).
+
 ## [2.22.1] - 2026-11-26
 
 ### Fixed

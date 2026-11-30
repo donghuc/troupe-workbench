@@ -22,16 +22,23 @@ function visibleBox(el: HTMLElement): { top: number; bottom: number } {
   return { top, bottom }
 }
 
-/** Not enough room below: open above the button that opened it, or else shift up to fit (D-137). */
+/** Keep a menu inside the visible area (D-137, B-079). Too low → open above the button that
+ *  opened it; too high (a menu that opens upwards, near the top of the window) → open below it;
+ *  room for neither → shift it to fit, keeping its top item visible. The window's title-bar
+ *  strip counts as outside: it swallows clicks (2.14.2). */
 function fitInView(el: HTMLElement, opener: Element | null): void {
   el.style.translate = ''
   const r = el.getBoundingClientRect()
   const box = visibleBox(el)
   const gap = 4
-  if (r.bottom <= box.bottom - gap) return
+  const titlebar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--titlebar-h')) || 0
+  const top = Math.max(box.top, titlebar) + gap, bottom = box.bottom - gap
+  if (r.top >= top && r.bottom <= bottom) return
   const t = opener?.getBoundingClientRect()
-  let dy = t ? t.top - gap - r.bottom : box.bottom - gap - r.bottom      // flip above the opener
-  if (r.top + dy < box.top + gap) dy = Math.max(box.bottom - gap - r.bottom, box.top + gap - r.top)   // too tall to flip: fit
+  let dy: number
+  if (r.bottom > bottom) dy = t ? t.top - gap - r.bottom : bottom - r.bottom      // open above
+  else dy = t ? t.bottom + gap - r.top : top - r.top                                // open below
+  if (r.top + dy < top || r.bottom + dy > bottom) dy = Math.max(bottom - r.bottom, top - r.top)
   el.style.translate = `0 ${Math.round(dy)}px`
 }
 
@@ -56,7 +63,15 @@ export function Menu({ open, onClose, children, className = 'conv-menu', style, 
   useLayoutEffect(() => {
     if (!open) return
     trigger.current = lastDown?.closest('button, [role="button"], [data-menu-trigger]') ?? null
-    if (ref.current) fitInView(ref.current, trigger.current)
+    const el = ref.current
+    if (!el) return
+    fitInView(el, trigger.current)
+    // Content that loads after opening (the permission explainer) changes the size: fit again.
+    if (typeof ResizeObserver === 'undefined') return
+    let h = el.offsetHeight
+    const ro = new ResizeObserver(() => { if (el.offsetHeight !== h) { h = el.offsetHeight; fitInView(el, trigger.current) } })
+    ro.observe(el)
+    return () => ro.disconnect()
   }, [open])
 
   useEffect(() => {
