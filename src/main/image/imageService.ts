@@ -22,7 +22,7 @@ import { IPC } from '../../shared/ipc'
 import {
   IMAGE_FOLDER_SETTING, CANVAS_FILE, INPUTS_DIR, OUTPUTS_DIR, SAVED_DIR, HISTORY_DIR, savedName, emptyCanvas, parseCanvas, newId,
   CANVASES_DIR, CANVAS_INDEX_FILE, parseCanvasIndex, nextCanvasName, addTab, renameTab, removeTab, copyName, isCanvasId, type CanvasIndex,
-  buildImagePrompt, isImageAgent, isVectorAgent, isSelfSavingAgent, isImagePath, imagePathsInReply, isRefRole,
+  buildImagePrompt, isImageAgent, vectorMode, isSelfSavingAgent, isImagePath, imagePathsInReply, isRefRole,
   applyRunResult, type RunRecord,
   type Canvas, type ImageRunInput, type ImageRunDone, type ImageRunEvent
 } from '../../shared/imageCanvas'
@@ -425,7 +425,7 @@ export function startImageRun(sender: WebContents, input: ImageRunInput): string
     .filter((g) => g && Number.isInteger(g.n) && Array.isArray(g.refs))
     .map((g) => ({ n: g.n, role: isRefRole(g.role) ? g.role : 'any' as const, refs: g.refs.filter((r) => typeof r === 'string').map((r) => { try { return toRel(root, ensureInside(root, r)) } catch { return '' } }).filter((r) => known.has(r)) }))
     .filter((g) => g.refs.length)
-  const prompt = buildImagePrompt({ prompt: input.prompt, refs: refAbs.map((a) => toRel(root, a)), groups, count: input.count, outDir: outRel, vector: isVectorAgent(input.agent), selfSaving: isSelfSavingAgent(input.agent) })
+  const prompt = buildImagePrompt({ prompt: input.prompt, refs: refAbs.map((a) => toRel(root, a)), groups, count: input.count, outDir: outRel, ...vectorMode(input.agent, input.prompt), selfSaving: isSelfSavingAgent(input.agent) })
   const mcpOff = [...new Set([...mcpOffFor(getSetting(MCP_OFF_SETTING), input.agent), ...(agentTraits(input.agent).mcpConfig === 'codex' ? codexServers() : [])])]
   const entry = { provider, cancelled: false }
   live.set(runId, entry)

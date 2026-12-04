@@ -18,6 +18,11 @@ Each version here matches a packaged build — the dmg is named
 > - Bumping rules: PATCH = fixes/small tweaks, MINOR = new features (backward-compatible),
 >   MAJOR = breaking changes or a data format users can't roll back from.
 
+## [2.22.3] - 2026-12-04
+
+### Fixed
+- Image Creation: asking Codex or Gemini for SVG ("convert this to SVG", "vectorize the logo") now gives an SVG file. Troupe's own instructions told them to always make a PNG. Grok still makes raster images only.
+
 ## [2.22.2] - 2026-11-30
 
 ### Fixed

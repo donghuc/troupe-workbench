@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   emptyCanvas, makeCard, canConnect, connect, gatherInputs, removeCard, removeSlot, outputImages,
-  inputsHash, buildImagePrompt, savedName, withoutRun, findFreeSpot,
+  inputsHash, buildImagePrompt, vectorMode, savedName, withoutRun, findFreeSpot,
   withRole, REF_ROLES, nextCanvasName, parseCanvasIndex, addTab, renameTab, removeTab, copyName, applyRunResult, parseCanvas, imagePathsInReply, processorOf, outputsOf, OUTPUT_SLOT, tidyPlayer, type Canvas, type Card
 } from './imageCanvas'
 
@@ -235,5 +235,24 @@ describe('Motion player state on an Output card', () => {
     const c = { version: 1, cards: [{ id: 'o1', kind: 'output', x: 0, y: 0, data: { runs: [], selected: [], saved: {}, player: { paused: true, frame: 30, speed: 2 } } }], edges: [], view: { x: 0, y: 0, zoom: 1 } }
     const back = parseCanvas(JSON.stringify(c)).cards[0]
     expect(back.kind === 'output' && back.data.player).toEqual({ paused: true, frame: 30, speed: 2 })
+  })
+})
+
+describe('SVG when the brief asks for it (B-081)', () => {
+  it('switches a raster agent to the SVG contract when the brief asks for SVG', () => {
+    expect(vectorMode('codex', 'Convert this result to SVG')).toEqual({ vector: true, asked: true })
+    expect(vectorMode('codex', 'vectorize the logo')).toEqual({ vector: true, asked: true })
+    expect(vectorMode('codex', 'a fox in the snow, photo style')).toEqual({ vector: false, asked: false })
+    expect(vectorMode('codex', 'the vector of the wind in a storm painting')).toEqual({ vector: false, asked: false })
+  })
+  it('keeps Claude on SVG and Grok on raster', () => {
+    expect(vectorMode('claude-code', 'a fox')).toEqual({ vector: true, asked: false })
+    expect(vectorMode('grok', 'convert to SVG')).toEqual({ vector: false, asked: false })
+  })
+  it('tells the agent to write SVG, not a raster image', () => {
+    const s = buildImagePrompt({ prompt: 'Convert to SVG', refs: ['inputs/a.png'], count: 1, outDir: 'o', vector: true, asked: true })
+    expect(s).toContain('image-1.svg')
+    expect(s).toContain('do not use an image generation tool')
+    expect(s).not.toContain('not SVG')
   })
 })

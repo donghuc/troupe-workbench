@@ -26,6 +26,15 @@ export const isVectorAgent = (id: string): boolean => agentTraits(id).image === 
 /** Agents whose image tool saves into its own folder and that have no way to move files in
  *  an Image run (Grok: session dir). They're told not to save anything; Troupe collects. */
 export const isSelfSavingAgent = (id: string): boolean => agentTraits(id).imageSelfSaving
+/** The brief asks for vector output ("convert to SVG", "vectorize this"): any agent that saves
+ *  its own files then gets the SVG contract instead of "make a raster image" (B-081). */
+const wantsVector = (prompt: string): boolean => /\b(svgs?|vectori[sz](e|ed|ing)|vector (art|graphic|illustration|file|version|format|image|logo|icon)s?|as (a )?vector)\b/i.test(prompt)
+export function vectorMode(agent: string, prompt: string): { vector: boolean; asked: boolean } {
+  if (isVectorAgent(agent)) return { vector: true, asked: false }
+  // Grok's image tool saves for it and it can't write files in an Image run: it stays raster.
+  if (!isSelfSavingAgent(agent) && wantsVector(prompt)) return { vector: true, asked: true }
+  return { vector: false, asked: false }
+}
 export const isImageAgent = (id: string): id is ProviderId => (IMAGE_AGENTS as string[]).includes(id)
 
 export type CardKind = 'prompt' | 'media' | 'processor' | 'output'
@@ -392,11 +401,11 @@ export function validateRun(inp: ProcessorInputs): string | null {
  * have is the instruction, so it pins the count, the folder and the reply format, and
  * the service still sweeps for images saved elsewhere (imageService.collect).
  */
-export function buildImagePrompt(opts: { prompt: string; refs: string[]; groups?: RefGroup[]; count: number; outDir: string; vector?: boolean; selfSaving?: boolean }): string {
+export function buildImagePrompt(opts: { prompt: string; refs: string[]; groups?: RefGroup[]; count: number; outDir: string; vector?: boolean; asked?: boolean; selfSaving?: boolean }): string {
   const n = Math.max(1, Math.min(4, Math.round(opts.count) || 1))
   const ext = opts.vector ? 'svg' : 'png'
   const lines = [opts.vector
-    ? `Create ${n === 1 ? 'one illustration' : `${n} separate illustrations`} for the brief below as self-contained SVG files (you have no image generation tool, so draw it as vector art). Use a viewBox (e.g. 0 0 1024 1024), no external references, scripts or fonts that need loading; make it as rich and polished as the brief deserves.`
+    ? `Create ${n === 1 ? 'one illustration' : `${n} separate illustrations`} for the brief below as self-contained SVG files (${opts.asked ? 'the brief asks for SVG, so write vector art as SVG code — do not use an image generation tool, and do not embed a raster image in the SVG' : 'you have no image generation tool, so draw it as vector art'}). Use a viewBox (e.g. 0 0 1024 1024), no external references, scripts or fonts that need loading; make it as rich and polished as the brief deserves.`
     : `Generate ${n === 1 ? 'one image' : `${n} separate images`} for the brief below, using your image generation tool. Make a real raster image — not SVG, HTML or code.`
   ]
   const groups = (opts.groups ?? []).filter((g) => g.refs.length)
