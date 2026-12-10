@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { blockKindOf, parseBlock, answerText, answerComplete, uiAnswerOf, scanBlocks, replyBlocksOn, REPLY_BLOCK_GUIDE, type ChoicesBlock } from './replyBlocks'
+import { blockKindOf, parseBlock, answerText, answerComplete, uiAnswerOf, scanBlocks, replyBlocksOn, blockKindsOn, blockKindsValue, replyBlockGuide, choicesCooldown, type ChoicesBlock } from './replyBlocks'
 
 const choices = { id: 'trip', title: 'Trip check', groups: [{ label: 'Age range', options: ['18–29', '30–49'] }, { label: 'Places', options: ['Lake', 'Peak', 'Town'], multi: true }], submit: 'Check' }
 
@@ -60,6 +60,35 @@ describe('reply blocks (D-149)', () => {
     expect(replyBlocksOn(null)).toBe(true)
     expect(replyBlocksOn('1')).toBe(true)
     expect(replyBlocksOn('0')).toBe(false)
-    expect(scanBlocks(REPLY_BLOCK_GUIDE)).toEqual([{ kind: 'steps', ok: true }, { kind: 'choices', ok: true }, { kind: 'sources', ok: true }])
+    expect(scanBlocks(replyBlockGuide(['steps', 'choices', 'sources']))).toEqual([{ kind: 'steps', ok: true }, { kind: 'choices', ok: true }, { kind: 'sources', ok: true }])
+  })
+
+  it('has one switch per kind; the 2.21 values still read (B-082)', () => {
+    expect(blockKindsOn(null)).toEqual(['steps', 'choices', 'sources'])
+    expect(blockKindsOn('1')).toEqual(['steps', 'choices', 'sources'])
+    expect(blockKindsOn('0')).toEqual([])
+    expect(blockKindsOn('sources,choices')).toEqual(['choices', 'sources'])
+    expect(blockKindsValue(['sources', 'steps'])).toBe('steps,sources')
+    expect(blockKindsValue([])).toBe('0')
+    expect(replyBlocksOn('sources')).toBe(true)
+  })
+
+  it('guide v3 puts prose first and describes only the kinds that are on (B-082)', () => {
+    const all = replyBlockGuide(['steps', 'choices', 'sources'])
+    expect(all).toContain('Most replies need no block')
+    expect(all).not.toContain('instead of the markdown')
+    const one = replyBlockGuide(['sources'])
+    expect(one).not.toContain('troupe-steps')
+    expect(one).not.toContain('troupe-choices')
+    expect(scanBlocks(one)).toEqual([{ kind: 'sources', ok: true }])
+    expect(replyBlockGuide([])).toBe('')
+  })
+
+  it('no question right after a question was asked or answered (B-082)', () => {
+    const asked = { content: 'Before I start:\n\n```troupe-choices\n{}\n```' }
+    expect(choicesCooldown({ metadata: null }, asked)).toBe(true)
+    expect(choicesCooldown({ metadata: { uiAnswer: { messageId: 'm', blockId: 'b', values: [['x']] } } }, { content: 'ok' })).toBe(true)
+    expect(choicesCooldown({ metadata: null }, { content: 'Here is the answer.' })).toBe(false)
+    expect(choicesCooldown(null, null)).toBe(false)
   })
 })

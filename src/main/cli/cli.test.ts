@@ -31,7 +31,7 @@ vi.mock('../agent/turns', async () => {
   }
 })
 const { runCliCommand } = await import('./cliCommands')
-const { startCliServer, stopCliServer } = await import('./cliServer')
+const { startCliServer, stopCliServer, cliSocketIntact } = await import('./cliServer')
 const { appendMessage } = await import('../conversations/messagesRepo')
 const { installCommand, wrapperFor, WRAPPER_MARK } = await import('./cliInstall')
 const { setSetting } = await import('../database/settingsRepo')
@@ -168,6 +168,26 @@ describe.skipIf(process.platform === 'win32')('troupe script over the socket (D-
     expect(started[1]).toMatchObject({ text: 'from stdin', conversationId: chat })
   })
 
+  it('leaves a socket another Troupe put in its place, and reopens its own (B-083)', async () => {
+    await startCliServer(sock)
+    expect(cliSocketIntact()).toBe(true)
+    // A dev build sharing the data folder deletes the file and listens there itself.
+    const { createServer } = await import('net')
+    const { unlinkSync, existsSync } = await import('fs')
+    unlinkSync(sock)
+    const other = createServer(); await new Promise<void>((r) => other.listen(sock, r))
+    expect(cliSocketIntact()).toBe(false)
+    await new Promise<void>((r) => other.close(() => r()))
+    if (existsSync(sock)) unlinkSync(sock)
+    await startCliServer(sock)                   // not intact: reopens instead of a no-op
+    expect(cliSocketIntact()).toBe(true)
+    unlinkSync(sock)                             // gone: not intact, and start reopens it
+    expect(cliSocketIntact()).toBe(false)
+    await startCliServer(sock)
+    expect(cliSocketIntact()).toBe(true)
+    expect((await troupe(['projects'])).out).toContain('My project')
+  })
+
   it('reports refusals with exit code 1 and usage errors with 2', async () => {
     const r = await troupe(['send', 'sandbox', 'x', '--mode', 'full'])
     expect(r.code).toBe(1)
@@ -191,6 +211,11 @@ describe.skipIf(process.platform === 'win32')('installing the troupe command (D-
     expect(body).toContain(WRAPPER_MARK)
     expect(statSync(r.path).mode & 0o111).toBeTruthy()
     expect(installCommand('/x/troupe', '/usr/bin', bin).onPath).toBe(false)   // reinstall over our own is fine
+    // A dev build's wrapper names its own socket; an outside TROUPE_SOCKET still wins (B-083).
+    installCommand('/x/troupe', '/usr/bin', bin, '/Users/me/AI Workbench/troupe-dev.sock')
+    const dev = readFileSync(join(bin, 'troupe'), 'utf8')
+    expect(dev).toContain('export TROUPE_SOCKET="${TROUPE_SOCKET:-/Users/me/AI Workbench/troupe-dev.sock}"')
+    expect(dev).toContain(WRAPPER_MARK)
     const other = mkdtempSync(join(tmpdir(), 'tb-'))
     writeFileSync(join(other, 'troupe'), '#!/bin/sh\necho mine\n')
     expect(() => installCommand('/x/troupe', '', other)).toThrow(/wasn't installed by Troupe/)

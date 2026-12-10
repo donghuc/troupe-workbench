@@ -23,6 +23,8 @@ vi.mock('./runner', async () => {
 const { sendOrQueue, getQueue, removeQueued, editQueued, resumeQueue, clearQueue, initTurnQueue } = await import('./turnQueue')
 const { cancelTurn, isBusy, acquireLock, releaseLock } = await import('./turns')
 const { listMessages } = await import('../conversations/messagesRepo')
+const { setSetting } = await import('../database/settingsRepo')
+const { DISABLED_AGENTS_SETTING } = await import('../../shared/providers')
 const sender = { isDestroyed: () => true, send: () => {} } as never
 const send = (text: string) => sendOrQueue(sender, { conversationId: 'c1', text, defaultProvider: 'claude-code' })
 const tick = () => new Promise((r) => setTimeout(r, 5))
@@ -67,6 +69,19 @@ describe('message queue (D-138)', () => {
     running[0].done('Codex timed out'); await tick()
     expect(getQueue('c1')).toMatchObject({ paused: 'error', items: [{ text: 'second' }] })
     resumeQueue('c1'); running[1].done(); await tick()
+  })
+  it('keeps the message and pauses when the next turn cannot start', async () => {
+    send('first'); send('second'); send('third')
+    setSetting(DISABLED_AGENTS_SETTING, 'claude-code')      // switched off while the messages wait
+    running[0].done(); await tick()
+    expect(getQueue('c1')).toMatchObject({ paused: 'error', error: expect.stringMatching(/turned off/), items: [{ text: 'second' }, { text: 'third' }] })
+    expect(userTexts()).toEqual(['first'])                 // refused before anything was saved
+    expect(isBusy('c1')).toBe(false)
+    setSetting(DISABLED_AGENTS_SETTING, '')
+    resumeQueue('c1')
+    expect(userTexts()).toEqual(['first', 'second'])
+    running[1].done(); await tick()
+    running[2].done(); await tick()
   })
   it('edits and removes waiting messages', async () => {
     send('first'); send('second'); send('third')

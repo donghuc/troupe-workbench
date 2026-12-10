@@ -4,11 +4,18 @@
 // an ordinary code block, so a bad block never loses text.
 
 export const REPLY_BLOCKS_SETTING = 'reply_blocks'
-/** On unless switched off in Settings ▸ Conversations. */
-export const replyBlocksOn = (raw: string | null | undefined): boolean => raw !== '0'
-
 const KINDS = ['steps', 'choices', 'sources'] as const
-type BlockKind = typeof KINDS[number]
+export type BlockKind = typeof KINDS[number]
+
+/** Which kinds are on (Settings ▸ Conversations, one switch each). The setting holds the kinds
+ *  that are on, comma-separated; '1' or unset = all (the 2.21 single switch), '0' or '' = none. */
+export function blockKindsOn(raw: string | null | undefined): BlockKind[] {
+  if (raw == null || raw === '1') return [...KINDS]
+  return KINDS.filter((k) => raw.split(',').map((x) => x.trim()).includes(k))
+}
+export const blockKindsValue = (kinds: BlockKind[]): string => KINDS.filter((k) => kinds.includes(k)).join(',') || '0'
+/** Blocks are drawn (not shown as code) while any kind is on. */
+export const replyBlocksOn = (raw: string | null | undefined): boolean => blockKindsOn(raw).length > 0
 const FENCE_PREFIX = 'troupe-'
 
 export interface StepsBlock { kind: 'steps'; title?: string; steps: { title: string; body?: string }[] }
@@ -108,18 +115,38 @@ export function scanBlocks(text: string): { kind: string; ok: boolean; problem?:
 /** What every chat agent is told (D-149). Fixed text, so it stays in the prompt cache.
  *  v2 after the first test (2026-11-16): says what each block replaces, so agents stop
  *  falling back to lists; one example per kind. */
-export const REPLY_BLOCK_GUIDE = `## Reply blocks
-This chat draws three kinds of block inside your reply. A block is a fenced code block whose language is \`troupe-<kind>\` and whose body is one JSON object. In these cases write the block instead of the markdown you would otherwise use:
-- A plan, schedule, itinerary, routine or any sequence of 3 or more stages or actions → \`troupe-steps\` instead of a numbered or bulleted list. This includes a revised plan in a follow-up. Shape: {"title"?: string, "steps": [{"title": string, "body"?: string}]} (2–12 steps; body is short markdown).
-- Questions the user must answer before you can continue → one \`troupe-choices\` block instead of a list of questions. Give each question its likely answers as options. A question that needs a free-text answer (a date, a name, a number) goes in one sentence after the block. Shape: {"id": string, "title"?: string, "intro"?: string, "groups": [{"label": string, "options": [string], "multi"?: true}], "submit": string, "note"?: string} (1–6 groups, 2–8 options each; one choice per group unless "multi"; "submit" is the button label). The answers come back as the user's next message; then do the work. If some answers are missing, assume sensible ones, say what you assumed, and still do the work — don't ask again.
-- Web pages you looked up for this reply and relied on → \`troupe-sources\` at the end instead of inline links. Shape: {"sources": [{"title": string, "url": string}]} (1–8, http/https). Not for general knowledge, not when you didn't search, and not as extra reading.
-Put a short sentence of prose before a block. Never use a block for code, file contents or tables. At most one troupe-choices per reply. Write the text in the user's language; the JSON keys stay in English. Examples:
+/** A choices block was just asked or just answered: the next reply gets no choices guide, so a
+ *  question can't follow a question (B-082). */
+export function choicesCooldown(lastUser: { metadata?: Record<string, unknown> | null } | null, lastReply: { content: string } | null): boolean {
+  return !!uiAnswerOf(lastUser?.metadata) || /```troupe-choices\b/.test(lastReply?.content ?? '')
+}
+
+// Guide v3 (B-082): prose first. v2 told agents to write a block "instead of the markdown you would
+// otherwise use", for any sequence of 3+ items — fine for Codex, which ignored v1, but Claude and
+// Grok then turned most replies into a step list or a question form.
+const GUIDE_PARTS: Record<BlockKind, string> = {
+  steps: `- \`troupe-steps\` — only when the user asked for a plan, schedule, itinerary or routine they will follow over time, with 4 or more stages (also when you revise such a plan). Not for explanations, reasoning, short how-tos (a numbered list is fine), what you did, options, or pros and cons. Shape: {"title"?: string, "steps": [{"title": string, "body"?: string}]} (4–12 steps; body is short markdown).
 \`\`\`troupe-steps
-{"title": "Rollout", "steps": [{"title": "Week 1 — pilot", "body": "Two teams, daily check-ins."}, {"title": "Week 2 — everyone", "body": "Turn it on for all teams."}]}
-\`\`\`
+{"title": "Rollout", "steps": [{"title": "Week 1 — pilot", "body": "Two teams, daily check-ins."}, {"title": "Week 2 — feedback", "body": "Fix what the pilot found."}, {"title": "Week 3 — everyone", "body": "Turn it on for all teams."}, {"title": "Week 4 — review", "body": "Compare with the goals."}]}
+\`\`\``,
+  choices: `- \`troupe-choices\` — only when you can't do useful work without a decision from the user and the answer would change the result a lot. First choice: make sensible assumptions, do the work, and say what you assumed. Never ask what the user already told you, never to offer follow-ups ("want me to…?"), and never at the end of finished work. At most 3 questions, each with its likely answers as options; a free-text question goes in one sentence after the block. The answers come back as the user's next message; then do the work, assuming anything missing. Shape: {"id": string, "title"?: string, "groups": [{"label": string, "options": [string], "multi"?: true}], "submit": string} (1–3 groups, 2–6 options each; "submit" is the button label).
 \`\`\`troupe-choices
-{"id": "setup", "title": "Before I start", "groups": [{"label": "Team size", "options": ["1–5", "6–20", "More than 20"]}, {"label": "Platforms", "options": ["Web", "iOS", "Android"], "multi": true}], "submit": "Write the plan"}
-\`\`\`
+{"id": "audience", "groups": [{"label": "Who reads it", "options": ["Leadership", "The team", "Customers"]}], "submit": "Write it"}
+\`\`\``,
+  sources: `- \`troupe-sources\` — at the end, only for web pages you looked up for this reply and relied on; not for general knowledge or extra reading. Shape: {"sources": [{"title": string, "url": string}]} (1–8, http/https).
 \`\`\`troupe-sources
 {"sources": [{"title": "Release notes", "url": "https://example.com/releases"}]}
 \`\`\``
+}
+
+/** The guide sent with a chat turn, for the kinds that are on; '' when none. */
+export function replyBlockGuide(kinds: BlockKind[]): string {
+  const on = KINDS.filter((k) => kinds.includes(k))
+  if (!on.length) return ''
+  return [
+    '## Reply blocks',
+    'Most replies need no block: answer in plain prose and ordinary markdown, the way you normally would. This chat can also draw ' + (on.length === 1 ? 'one kind of block' : `${on.length} kinds of block`) + ' (a fenced code block whose language is `troupe-<kind>` and whose body is one JSON object). Use one only when it clearly helps more than prose would' + (on.some((k) => k !== 'sources') ? ', and at most one per reply besides sources' : '') + '. Put a short sentence of prose before a block.',
+    ...on.map((k) => GUIDE_PARTS[k]),
+    'Never use a block for code, file contents or tables. Write the text in the user\'s language; the JSON keys stay in English.'
+  ].join('\n')
+}

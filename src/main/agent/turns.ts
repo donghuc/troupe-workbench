@@ -17,12 +17,12 @@ import { appendRunLog } from './runLog'
 import { encodeRunId, filesChanged } from '../../shared/cliProtocol'
 import { modelForProvider, parseDisabledModels, DISABLED_MODELS_SETTING } from '../../shared/models'
 import { getSetting } from '../database/settingsRepo'
-import { replyBlocksOn, REPLY_BLOCKS_SETTING } from '../../shared/replyBlocks'
+import { blockKindsOn, choicesCooldown, replyBlockGuide, REPLY_BLOCKS_SETTING } from '../../shared/replyBlocks'
 import { enabledProviderIds, offMessage, DISABLED_AGENTS_SETTING } from '../../shared/providers'
 import { getDb } from '../database/db'
 import { logInfo, logWarn } from '../util/logger'
 import { modelLists } from '../tools/codexModels'
-import { lastUserTurn } from '../conversations/messagesRepo'
+import { lastUserTurn, lastChatMessages } from '../conversations/messagesRepo'
 import { resolveThinkingAgent, buildComparePrompt, THINKING_AGENT_SETTING, THINKING_MODEL_SETTING, COMPARE_AUTO_SETTING } from '../../shared/thinking'
 import { MODES, parseModeTemplates, buildModeSteps, describeCast, MODES_SETTING, type ModeStep } from '../../shared/modes'
 
@@ -253,6 +253,18 @@ function onDone(conversationId: string, provider: ProviderId, runId: string, err
   runNext(conversationId)
 }
 
+// The reply-blocks guide for this turn: the kinds switched on, minus questions right after a
+// question was asked or answered (B-082).
+function turnBlockGuide(conversationId: string): string {
+  let kinds = blockKindsOn(getSetting(REPLY_BLOCKS_SETTING))
+  if (kinds.includes('choices')) {
+    const { user, after } = lastUserTurn(conversationId)
+    const before = user ? lastChatMessages(conversationId, 40).filter((m) => m.role === 'assistant' && m.createdAt <= user.createdAt && m.id !== user.id).pop() ?? null : null
+    if (choicesCooldown(user, before) || after.some((m) => /```troupe-choices\b/.test(m.content))) kinds = kinds.filter((k) => k !== 'choices')
+  }
+  return replyBlockGuide(kinds)
+}
+
 function dispatch(conversationId: string, provider: ProviderId, chained: boolean): void {
   const t = turns.get(conversationId); if (!t) return
   const step = t.steps?.[t.i]
@@ -261,7 +273,7 @@ function dispatch(conversationId: string, provider: ProviderId, chained: boolean
     conversationId, providerId: provider, prompt, cwd: t.cwd,
     attachments: t.attachments, skillId: t.skillId, skillIds: t.modeSkill ? [`global/${t.modeSkill}`] : undefined, permissionMode: t.permMode,
     model: modelForProvider(provider, t.model, codexExtra(), parseDisabledModels(getSetting(DISABLED_MODELS_SETTING))) || undefined,   // a model switched off falls back to the agent's default (D-072)
-    chained, parallelGroup: t.parallelGroup, replyBlocks: replyBlocksOn(getSetting(REPLY_BLOCKS_SETTING)),
+    chained, parallelGroup: t.parallelGroup, replyBlocks: turnBlockGuide(conversationId),
     onEvent: (ev) => onEvent(conversationId, provider, ev, t),
     onDone: (_mid, err) => onDone(conversationId, provider, runId, err, t)
   })

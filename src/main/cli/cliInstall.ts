@@ -8,8 +8,11 @@ import { join } from 'path'
 
 export const WRAPPER_MARK = '# troupe-cli-wrapper'
 
-export function wrapperFor(script: string): string {
-  return `#!/bin/bash\n${WRAPPER_MARK} — installed by Troupe (Settings ▸ Tools ▸ Command line)\nexec /bin/bash ${JSON.stringify(script)} "$@"\n`
+/** `socket`: only for a dev build, whose socket isn't the default one (B-083) — the command then
+ *  reaches the app that installed it; TROUPE_SOCKET still overrides. */
+export function wrapperFor(script: string, socket?: string): string {
+  const env = socket ? `export TROUPE_SOCKET="\${TROUPE_SOCKET:-${socket.replace(/(["\\$`])/g, '\\$1')}}"\n` : ''
+  return `#!/bin/bash\n${WRAPPER_MARK} — installed by Troupe (Settings ▸ Tools ▸ Command line)\n${env}exec /bin/bash ${JSON.stringify(script)} "$@"\n`
 }
 
 const writable = (dir: string): boolean => { try { accessSync(dir, constants.W_OK); return true } catch { return false } }
@@ -22,12 +25,12 @@ function pickBinDir(candidates = ['/opt/homebrew/bin', '/usr/local/bin'], home =
 
 export interface InstallResult { path: string; onPath: boolean }
 
-export function installCommand(script: string, loginPath: string, dir = pickBinDir()): InstallResult {
+export function installCommand(script: string, loginPath: string, dir = pickBinDir(), socket?: string): InstallResult {
   const target = join(dir, 'troupe')
   if (existsSync(target) && !readFileSync(target, 'utf8').includes(WRAPPER_MARK)) {
     throw new Error(`${target} already exists and wasn't installed by Troupe. Remove it first.`)
   }
-  writeFileSync(target, wrapperFor(script), { mode: 0o755 })
+  writeFileSync(target, wrapperFor(script, socket), { mode: 0o755 })
   return { path: target, onPath: loginPath.split(':').includes(dir) }
 }
 

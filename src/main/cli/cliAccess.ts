@@ -1,7 +1,7 @@
 import { app, powerSaveBlocker } from 'electron'
 import { join } from 'path'
 import { getSetting } from '../database/settingsRepo'
-import { startCliServer, stopCliServer, cliServerOpen } from './cliServer'
+import { startCliServer, stopCliServer, cliServerOpen, cliSocketIntact } from './cliServer'
 import { installCommand, installCommandWin, winWrapperFor, winScriptFor, WRAPPER_MARK, type InstallResult } from './cliInstall'
 import { execFileSync } from 'child_process'
 import { randomBytes } from 'crypto'
@@ -10,7 +10,7 @@ import { userInfo } from 'os'
 import { buildEnv, resetLoginPath } from '../providers/env'
 import { powershellExe } from '../agents/setupRules'
 import { CLI_ACCESS_SETTING, CLI_SOCKET_NAME } from '../../shared/cliProtocol'
-import { logError } from '../util/logger'
+import { logError, logInfo } from '../util/logger'
 
 // Electron side of command-line access (D-117): where the socket and script live, and
 // opening/closing the socket when the setting changes.
@@ -31,7 +31,9 @@ function pipeId(): string {
 }
 const winPipe = (): string => `\\\\.\\pipe\\troupe-${(userInfo().username || 'user').replace(/[^A-Za-z0-9_.-]/g, '_')}-${pipeId()}`
 const tokenFile = (): string => join(app.getPath('userData'), 'cli-token')
-const cliSocketPath = (): string => isWin ? winPipe() : join(app.getPath('userData'), CLI_SOCKET_NAME)
+// B-083: a dev build (`npm run dev`) shares the data folder with the installed app; it gets its own
+// socket so it can't take over or delete the installed app's. Reach it with TROUPE_SOCKET=…/troupe-dev.sock.
+const cliSocketPath = (): string => isWin ? winPipe() : join(app.getPath('userData'), app.isPackaged ? CLI_SOCKET_NAME : CLI_SOCKET_NAME.replace(/\.sock$/, '-dev.sock'))
 const resourcePath = (name: string): string => app.isPackaged ? join(process.resourcesPath, name) : join(app.getAppPath(), 'resources', name)
 const cliScriptPath = (): string => resourcePath(isWin ? 'troupe-cli.mjs' : 'troupe')
 
@@ -41,6 +43,21 @@ let blocker: number | null = null
 function keepAwake(on: boolean): void {
   if (on && blocker === null) blocker = powerSaveBlocker.start('prevent-app-suspension')
   else if (!on && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null }
+}
+
+// B-083: if the socket file disappears or is replaced while access is on (another Troupe using the
+// same data folder, a cleanup tool), bots get "can't reach Troupe" though the app looks fine.
+// Check every 30 s and reopen it.
+let watch: ReturnType<typeof setInterval> | null = null
+function watchSocket(on: boolean): void {
+  if (!on) { if (watch) clearInterval(watch); watch = null; return }
+  if (watch || isWin) return
+  watch = setInterval(() => {
+    if (cliSocketIntact()) return
+    logInfo('[cli] socket file gone or replaced — reopening')
+    void refreshCliAccess()
+  }, 30_000)
+  watch.unref?.()
 }
 
 /** Open or close the socket to match the setting. Safe to call any time. */
@@ -54,10 +71,12 @@ export async function refreshCliAccess(): Promise<void> {
         refreshInstalledWin()
       } else await startCliServer(cliSocketPath())
       keepAwake(true)
+      watchSocket(true)
     } catch (e) { logError('[cli] could not open the socket', String(e)) }
   } else {
     stopCliServer()
     keepAwake(false)
+    watchSocket(false)
     if (isWin) try { unlinkSync(tokenFile()) } catch { /* not there */ }
   }
 }
@@ -68,7 +87,8 @@ export function cliStatus(): { enabled: boolean; open: boolean; socket: string }
 
 export function installCli(): InstallResult {
   if (isWin) return installCliWin()
-  return installCommand(cliScriptPath(), buildEnv().PATH ?? '')
+  // A dev build's command carries its own socket, so `troupe` reaches the app that installed it (B-083).
+  return installCommand(cliScriptPath(), buildEnv().PATH ?? '', undefined, app.isPackaged ? undefined : cliSocketPath())
 }
 
 const winBinDir = (): string => join(process.env.LOCALAPPDATA || join(app.getPath('home'), 'AppData', 'Local'), 'Troupe', 'bin')

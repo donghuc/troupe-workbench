@@ -18,6 +18,15 @@ Each version here matches a packaged build — the dmg is named
 > - Bumping rules: PATCH = fixes/small tweaks, MINOR = new features (backward-compatible),
 >   MAJOR = breaking changes or a data format users can't roll back from.
 
+## [2.23.0] - 2026-12-10
+
+### Changed
+- Replies are mostly plain prose again. Agents draw a step timeline only when you ask for a plan, schedule or itinerary, and ask questions with a click only when they can't go on without your decision — otherwise they make sensible assumptions, say so, and do the work. They never ask again right after you answered.
+- Settings ▸ Conversations has one switch per block: Plans as steps, Questions to answer with a click, and Sources. A block that's off isn't offered to agents.
+
+### Fixed
+- Bots could get "can't reach Troupe" after a development build of Troupe had run on the same Mac. Troupe now reopens its command-line connection by itself if it goes missing.
+
 ## [2.22.3] - 2026-12-04
 
 ### Fixed

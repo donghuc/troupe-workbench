@@ -15,7 +15,7 @@ import { getSkillById } from '../skills/skillsFs'
 import { getNumberSetting, getSetting } from '../database/settingsRepo'
 import { createHash } from 'crypto'
 import { resumeSession, turnCost, RESUME_SETTING, type ResumeMark } from '../../shared/resumeGuard'
-import { REPLY_BLOCK_GUIDE, scanBlocks } from '../../shared/replyBlocks'
+import { scanBlocks } from '../../shared/replyBlocks'
 
 export interface RunParams {
   conversationId: string
@@ -38,7 +38,7 @@ export interface RunParams {
   parallelGroup?: string
   timeoutMs?: number       // stop after this long without output (×RUN_CEILING overall); default run_timeout_min (D-060 item 4)
   extraMetadata?: Record<string, unknown>   // merged into the saved reply's metadata (e.g. { synthesis: true }, D-081)
-  replyBlocks?: boolean    // a chat turn: the agent is told how to write reply blocks (D-149)
+  replyBlocks?: string     // a chat turn: the guide for the reply blocks that are on (D-149, B-082)
 }
 
 // Defaults for the run watchdog (D-060 item 4). Both are user settings (minutes);
@@ -100,7 +100,7 @@ export function startRun(sender: WebContents, params: RunParams): string {
   // with every turn. D-146: a guarded resume — when the same agent answered the message right
   // before this one and nothing else changed (see shared/resumeGuard.ts), its own session is
   // resumed instead, so the history comes from its prompt cache. A failed resume runs fresh.
-  let context: ProviderContext = { ...(params.context ?? {}), ...buildProjectContext(params.conversationId), ...(params.replyBlocks ? { replyBlocks: REPLY_BLOCK_GUIDE } : {}) }
+  let context: ProviderContext = { ...(params.context ?? {}), ...buildProjectContext(params.conversationId), ...(params.replyBlocks ? { replyBlocks: params.replyBlocks } : {}) }
   const skillIds = [...(params.skillIds ?? []), ...(params.skillId ? [params.skillId] : [])]
     .filter((id, i, arr) => arr.indexOf(id) === i)
   const plainTurn = !params.chained && !params.noConversationContext && !params.parallelGroup && !params.extraMetadata && !params.resumeSessionId

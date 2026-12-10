@@ -17,6 +17,12 @@ import { logInfo, logError } from '../util/logger'
 const MAX_BODY = 1_000_000
 let server: Server | null = null
 let current: string | null = null
+// B-083: the socket file this server made (inode). Another Troupe sharing the data folder (a dev
+// build) can replace or delete the file; we then only remove our own, and reopen when it's gone.
+let ourIno: number | null = null
+const inoOf = (p: string): number | null => { try { const st = lstatSync(p); return st.isSocket() ? st.ino : null } catch { return null } }
+/** The socket file is still the one this server listens on (always true for a Windows pipe). */
+export const cliSocketIntact = (): boolean => !server || !current || current.startsWith('\\\\.\\pipe\\') || (ourIno !== null && inoOf(current) === ourIno)
 // Windows token (D-120). Module-level so a refresh with a new token applies to the open
 // server too — the first PC test got "not allowed" after Settings ▸ Save re-ran refresh,
 // which wrote a new token file while the server still expected the old one.
@@ -40,7 +46,7 @@ const tokenOk = (got: unknown, want: string): boolean => {
 /** Open the socket (or, with `pipe`, the Windows named pipe) at `socketPath` (no-op if already open there). */
 export function startCliServer(socketPath: string, opts: { pipe?: boolean; token?: string } = {}): Promise<void> {
   token = opts.token
-  if (server && current === socketPath) return Promise.resolve()
+  if (server && current === socketPath && cliSocketIntact()) return Promise.resolve()
   stopCliServer()
   // A socket left by a crash blocks listen(); remove it only if it really is a socket.
   if (!opts.pipe) try { if (existsSync(socketPath) && lstatSync(socketPath).isSocket()) unlinkSync(socketPath) } catch { /* listen reports it */ }
@@ -79,7 +85,7 @@ export function startCliServer(socketPath: string, opts: { pipe?: boolean; token
     s.once('error', (e) => { logError('[cli] socket failed', String(e)); server = null; current = null; reject(e) })
     s.listen(socketPath, () => {
       if (!opts.pipe) try { chmodSync(socketPath, 0o600) } catch (e) { logError('[cli] chmod failed', String(e)); s.close(); reject(e); return }
-      server = s; current = socketPath
+      server = s; current = socketPath; ourIno = opts.pipe ? null : inoOf(socketPath)
       logInfo('[cli] listening', { socket: socketPath })
       resolve()
     })
@@ -89,8 +95,10 @@ export function startCliServer(socketPath: string, opts: { pipe?: boolean; token
 export function stopCliServer(): void {
   if (!server) return
   const p = current
-  server.close(); server.closeAllConnections(); server = null; current = null; token = undefined
-  try { if (p && !p.startsWith('\\\\.\\pipe\\') && existsSync(p)) unlinkSync(p) } catch { /* best-effort */ }
+  const ino = ourIno
+  server.close(); server.closeAllConnections(); server = null; current = null; token = undefined; ourIno = null
+  // Only our own socket file: another Troupe may have taken the path since (B-083).
+  try { if (p && !p.startsWith('\\\\.\\pipe\\') && ino !== null && inoOf(p) === ino) unlinkSync(p) } catch { /* best-effort */ }
   logInfo('[cli] closed')
 }
 

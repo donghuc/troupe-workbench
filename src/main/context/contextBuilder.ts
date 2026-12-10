@@ -16,7 +16,7 @@ import { renderPinnedFile, memoryWarning, staleMemoryNote, renderScheduledTask, 
 import { getScheduleByConv } from '../schedules/schedulesRepo'
 import { decisionsContext, DECISIONS_FILE } from '../../shared/decisions'
 import { listOutcomes } from './decisionsRepo'
-import { replyBlocksOn, REPLY_BLOCKS_SETTING, REPLY_BLOCK_GUIDE } from '../../shared/replyBlocks'
+import { blockKindsOn, REPLY_BLOCKS_SETTING, replyBlockGuide } from '../../shared/replyBlocks'
 
 const approxTokens = (s: string) => Math.ceil(s.length / 4)
 const preview = (s: string, n = 240) => (s.length > n ? s.slice(0, n) + '…' : s)
@@ -127,7 +127,7 @@ export function inspectContext(conversationId: string, providerId: ProviderId = 
   const decisions = decisionsContext(outcomes)
   const pinnedTask = scheduledTaskBlock(conversationId)
   const convo = conversationBlock(conversationId, 0)
-  const blocksGuide = replyBlocksOn(getSetting(REPLY_BLOCKS_SETTING)) ? REPLY_BLOCK_GUIDE : ''
+  const blocksGuide = replyBlockGuide(blockKindsOn(getSetting(REPLY_BLOCKS_SETTING)))
 
   // Instructions live in SQLite and reach the agent only because Workbench sends them.
   const sent = (v: string): Delivery => (v ? 'injected' : 'none')
